@@ -60,6 +60,11 @@ jobs:
           mkdir extracted
           python3 oppo_decrypt/opscrypto.py decrypt "$OPS_FILE" --extractdir=extracted
 
+      - name: List extracted files
+        run: |
+          echo "=== Everything extracted from the OPS file ==="
+          ls -lhS extracted/
+
       - name: Find op1.img
         id: find_img
         run: |
@@ -70,17 +75,67 @@ jobs:
           fi
           echo "op1_img=$OP1_IMG" >> $GITHUB_OUTPUT
 
-      - name: Generate automatic tag
-        id: tag
+      - name: Convert op1.img to raw image
+        id: raw
         run: |
-          TAG="auto-op1img-$(date -u +'%Y%m%d-%H%M%S')"
-          echo "tag_name=$TAG" >> $GITHUB_OUTPUT
+          IMG="${{ steps.find_img.outputs.op1_img }}"
+          ls -l "$IMG"
+          echo "file says: $(file "$IMG")"
 
-      - name: Create GitHub Release and Upload op1.img
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.tag_name }}
-          name: "Release of op1.img"
-          files: ${{ steps.find_img.outputs.op1_img }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Android sparse images start with the magic bytes 3aff26ed
+          if [ "$(head -c 4 "$IMG" | xxd -p)" = "3aff26ed" ]; then
+            echo "op1.img is a sparse image, converting with simg2img"
+            chmod +x simg2img
+            if ! LD_LIBRARY_PATH="$PWD/lib" ./simg2img "$IMG" op1.raw.img; then
+              echo "Bundled simg2img failed, using the apt version"
+              sudo apt-get install -y android-sdk-libsparse-utils >/dev/null
+              simg2img "$IMG" op1.raw.img
+            fi
+          else
+            echo "op1.img is already a raw image"
+            cp "$IMG" op1.raw.img
+          fi
+          ls -l op1.raw.img
+          echo "raw file says: $(file op1.raw.img)"
+          echo "raw_img=op1.raw.img" >> $GITHUB_OUTPUT
+
+      - name: Show what op1.img contains
+        run: |
+          {
+            echo "## op1.img contents"
+            echo '```'
+            file op1.raw.img
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          sudo mkdir -p /mnt/op1
+          if sudo mount -o loop,ro op1.raw.img /mnt/op1; then
+            echo "=== Mounted OK ==="
+            df -h /mnt/op1
+            echo "=== Top level ==="
+            sudo ls -la /mnt/op1
+            echo "=== Directory tree (2 levels) ==="
+            sudo find /mnt/op1 -maxdepth 2 | sort | head -300
+            echo "=== Biggest items ==="
+            sudo du -ah --max-depth=2 /mnt/op1 2>/dev/null | sort -rh | head -40
+            {
+              echo "### Top level"
+              echo '```'
+              sudo ls -la /mnt/op1
+              echo '```'
+              echo "### Directory tree (2 levels)"
+              echo '```'
+              sudo find /mnt/op1 -maxdepth 2 | sort | head -300
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            sudo umount /mnt/op1
+          else
+            echo "=== Could not mount, listing with 7z instead ==="
+            7z l op1.raw.img | head -300 | tee -a listing.txt
+            {
+              echo "### Could not mount (probably not ext4). 7z listing:"
+              echo '```'
+              head -150 listing.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
