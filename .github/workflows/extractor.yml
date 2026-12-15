@@ -114,6 +114,9 @@ jobs:
             df -h /mnt/op1
             echo "=== Top level ==="
             sudo ls -la /mnt/op1
+            echo "=== info.txt ==="
+            sudo cat /mnt/op1/info.txt
+            echo
             echo "=== Directory tree (2 levels) ==="
             sudo find /mnt/op1 -maxdepth 2 | sort | head -300
             echo "=== Biggest items ==="
@@ -122,6 +125,10 @@ jobs:
               echo "### Top level"
               echo '```'
               sudo ls -la /mnt/op1
+              echo '```'
+              echo "### info.txt"
+              echo '```'
+              sudo cat /mnt/op1/info.txt
               echo '```'
               echo "### Directory tree (2 levels)"
               echo '```'
